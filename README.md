@@ -89,3 +89,32 @@ npm run watch   # rebuild on change
 npm test        # vitest
 npm run lint    # stylelint + eslint
 ```
+
+Author feedback and lifecycle
+-----------------------------
+
+Editors initialize once when attached to the form; collapsed optional editors
+initialize when opened. Loading failures preserve the field value and offer a
+retry with a fresh container. Removing a widget disposes the editor, observers
+and any resources created by a setup that was still running.
+
+The editor content is labelled by the field title and description. Opening an
+optional editor moves keyboard focus into it without submitting the host form.
+
+PythonQuestion's task assistant links configuration problems to their fields,
+including nested test arguments. Invalid JSON reports its line and column;
+reference-solution errors link to their Python source line when available.
+Fields receive inline feedback that is cleared on the next check or removal.
+Unsupported reference execution reports the specific runtime, project, package
+or graphics restriction. Structural checking remains available.
+
+Run `npm run test:browser` after production builds of LibCodeTools and CodeWidget
+to exercise the real CodeMirror widget in Chromium. The smoke test uses the
+Playwright installation from the sibling PythonQuestion development checkout.
+
+The checker uses the player's JSON value normalization, including H5P-encoded
+quotes in strings and objects. Editing the form invalidates previous feedback
+and stops an active reference check. A snapshot comparison also discards
+results if parameters changed programmatically during execution. Inactive
+algorithm constraints link to the visible grading selector; navigation reports
+when a destination remains hidden by conditional visibility rules.

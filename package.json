@@ -8,7 +8,8 @@
     "test:watch": "vitest",
     "lint": "stylelint --allow-empty-input './src/**/*.scss' && eslint './src/**/*.js'",
     "build": "webpack --mode=production",
-    "watch": "webpack --watch --mode=development"
+    "watch": "webpack --watch --mode=development",
+    "test:browser": "node tools/browser-regression/editor-smoke.js"
   },
   "repository": {
     "type": "git",

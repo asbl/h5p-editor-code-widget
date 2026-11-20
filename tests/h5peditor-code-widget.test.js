@@ -43,6 +43,8 @@ describe('CodeWidget construction', () => {
     expect(constructorCalls[0].options).toMatchObject({
       codingLanguage: 'python',
       theme: 'light',
+      indentUnit: 4,
+      tabSize: 4,
       hasButtons: false,
       hasConsole: false,
     });
@@ -56,6 +58,16 @@ describe('CodeWidget construction', () => {
       codingLanguage: 'sql',
       showAlways: true,
       theme: 'dark',
+    });
+  });
+
+  it('passes explicit indentation options from field options through', () => {
+    const field = buildField({ options: [{ language: 'sql', indentUnit: 3, tabSize: 6 }] });
+    new CodeWidget(null, field, '', vi.fn());
+
+    expect(constructorCalls[0].options).toMatchObject({
+      indentUnit: 3,
+      tabSize: 6,
     });
   });
 
@@ -98,7 +110,7 @@ describe('CodeWidget optional show/hide toggle', () => {
     button.click();
 
     expect(widget.wrapper.style.display).toBe('block');
-    expect(button.style.display).toBe('none');
+    expect(button.hidden).toBe(true);
   });
 
   it('does not render a button when the field is optional but showAlways is set', () => {
@@ -146,8 +158,7 @@ describe('CodeWidget#validate', () => {
 });
 
 describe('CodeWidget#appendTo', () => {
-  it('appends the field and description to the wrapper, and sets up the editor asynchronously', () => {
-    vi.useFakeTimers();
+  it('appends once and sets up asynchronously without a fixed delay', async () => {
     const widget = new CodeWidget(null, buildField(), '', vi.fn());
     const container = document.createElement('div');
     const $wrapper = { get: () => container };
@@ -158,7 +169,8 @@ describe('CodeWidget#appendTo', () => {
     expect(widget.parentDiv.querySelector('.description').textContent).toBe('Enter your code');
     expect(constructorCalls[0].setup).not.toHaveBeenCalled();
 
-    vi.advanceTimersByTime(100);
+    widget.appendTo($wrapper);
+    await widget.starting;
 
     expect(constructorCalls[0].setup).toHaveBeenCalledTimes(1);
   });
@@ -173,5 +185,75 @@ describe('CodeWidget#remove', () => {
     widget.remove();
 
     expect(container.contains(widget.parentDiv)).toBe(false);
+  });
+});
+
+
+describe('CodeWidget lifecycle and accessibility', () => {
+  it('loads optional fields only when opened and never submits the host form', async () => {
+    const widget = new CodeWidget(null, buildField({ optional: true }), 'print(1)', vi.fn());
+    const form = document.createElement('form');
+    document.body.append(form);
+    const submit = vi.fn((event) => event.preventDefault());
+    form.addEventListener('submit', submit);
+    constructorCalls[0].setup.mockImplementation(() => {
+      const input = document.createElement('textarea');
+      widget.wrapper.append(input);
+    });
+    widget.appendTo({ get: () => form });
+    expect(widget.starting).toBeUndefined();
+    widget.showButton.click();
+    await widget.starting;
+    const input = widget.wrapper.querySelector('textarea');
+    expect(submit).not.toHaveBeenCalled();
+    expect(widget.showButton.getAttribute('aria-expanded')).toBe('true');
+    expect(input.getAttribute('aria-labelledby')).toBe(widget.header.id);
+    expect(input.getAttribute('aria-describedby')).toBe(widget.description.id);
+    expect(document.activeElement).toBe(input);
+    widget.remove(); form.remove();
+  });
+
+  it('preserves code after a failed load and retries with a fresh container', async () => {
+    const widget = new CodeWidget(null, buildField(), 'print(42)', vi.fn());
+    const first = constructorCalls[0];
+    first.destroy = vi.fn();
+    first.setup.mockRejectedValue(new Error('CDN unavailable'));
+    widget.appendTo({ get: () => document.createElement('div') });
+    await widget.starting;
+    expect(first.destroy).toHaveBeenCalledOnce();
+    expect(widget.retry.hidden).toBe(false);
+    expect(widget.status.textContent).toContain('editorLoadFailed');
+    widget.retry.click();
+    widget.retry.click();
+    await widget.starting;
+    expect(constructorCalls).toHaveLength(2);
+    expect(constructorCalls[1].options.code).toBe('print(42)');
+    expect(widget.ready).toBe(true);
+    expect(widget.retry.hidden).toBe(true);
+  });
+
+  it('does not start when removed before setup begins', async () => {
+    const widget = new CodeWidget(null, buildField(), '', vi.fn());
+    const container = constructorCalls[0];
+    container.destroy = vi.fn();
+    widget.appendTo({ get: () => document.createElement('div') });
+    widget.remove(); widget.remove();
+    await widget.starting;
+    expect(container.setup).not.toHaveBeenCalled();
+    expect(container.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('disposes resources created by an in-flight setup after removal', async () => {
+    const widget = new CodeWidget(null, buildField(), '', vi.fn());
+    const container = constructorCalls[0];
+    container.destroy = vi.fn();
+    let complete;
+    container.setup.mockReturnValue(new Promise((resolve) => { complete = resolve; }));
+    widget.appendTo({ get: () => document.createElement('div') });
+    await Promise.resolve();
+    widget.remove(); complete();
+    await widget.starting;
+    expect(container.destroy).toHaveBeenCalledTimes(2);
+    expect(widget.ready).not.toBe(true);
   });
 });

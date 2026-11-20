@@ -10,6 +10,7 @@ module.exports = {
   mode: mode,
   resolve: {
     alias: {
+      '@libcodetools': path.resolve(__dirname, '../H5P.LibCodeTools-6.0/src'),
       '@scripts': path.resolve(__dirname, 'src/scripts'),
       '@services': path.resolve(__dirname, 'src/scripts/services'),
       '@styles': path.resolve(__dirname, 'src/styles')
@@ -43,6 +44,7 @@ module.exports = {
   target: ['browserslist'],
   module: {
     rules: [
+      { test: /\.(py|txt)$/, type: 'asset/source' },
       {
         test: /\.js$/,
         exclude: /node_modules/,

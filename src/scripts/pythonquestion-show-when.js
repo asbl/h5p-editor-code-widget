@@ -1,3 +1,8 @@
+/**
+ *
+ * @param field
+ * @param equals
+ */
 function SelectHandler(field, equals) {
   this.satisfied = function () {
     const currentValue = field?.$select?.val ? field.$select.val() : field.value;
@@ -10,6 +15,11 @@ function SelectHandler(field, equals) {
   };
 }
 
+/**
+ *
+ * @param field
+ * @param equals
+ */
 function LibraryHandler(field, equals) {
   this.satisfied = function () {
     let value;
@@ -26,12 +36,22 @@ function LibraryHandler(field, equals) {
   };
 }
 
+/**
+ *
+ * @param field
+ * @param equals
+ */
 function BooleanHandler(field, equals) {
   this.satisfied = function () {
     return field.value === equals;
   };
 }
 
+/**
+ *
+ * @param field
+ * @param equals
+ */
 function createFieldHandler(field, equals) {
   if (!field?.field?.type) {
     return undefined;
@@ -52,6 +72,10 @@ function createFieldHandler(field, equals) {
   return undefined;
 }
 
+/**
+ *
+ * @param type
+ */
 function RuleHandler(type) {
   const TYPE_AND = 'and';
   const TYPE_OR = 'or';
@@ -80,6 +104,13 @@ function RuleHandler(type) {
   };
 }
 
+/**
+ *
+ * @param parent
+ * @param field
+ * @param params
+ * @param setValue
+ */
 export default function PythonQuestionShowWhen(parent, field, params, setValue) {
   const self = this;
 
@@ -177,7 +208,7 @@ export default function PythonQuestionShowWhen(parent, field, params, setValue) 
   }
 
   const widgetName = config.widget || field.type;
-  const fieldInstance = new H5PEditor.widgets[widgetName](parent, field, params, setValue);
+  let fieldInstance = new H5PEditor.widgets[widgetName](parent, field, params, setValue);
   fieldInstance.appendTo($wrapper);
 
   if (typeof fieldInstance.change === 'function') {
@@ -197,9 +228,24 @@ export default function PythonQuestionShowWhen(parent, field, params, setValue) 
     updateVisibility();
   };
 
+  self.getDiagnosticWidget = () => fieldInstance;
+
   self.validate = function () {
     return showing ? fieldInstance.validate() : true;
   };
 
-  self.remove = function () {};
+  self.replaceParameters = function (value) {
+    fieldInstance.remove?.();
+    $wrapper.empty();
+    self.value = value;
+    setValue(field, value);
+    fieldInstance = new H5PEditor.widgets[widgetName](parent, field, value, setValue);
+    fieldInstance.appendTo($wrapper);
+    updateVisibility();
+  };
+
+  self.remove = function () {
+    fieldInstance.remove?.();
+    $wrapper.remove();
+  };
 }

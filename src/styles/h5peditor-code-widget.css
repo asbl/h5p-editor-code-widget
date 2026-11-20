@@ -3,10 +3,43 @@
 }
 
 .h5peditor-codewidget-field .description {
-    font-size: 10px;
+    font-size: 0.875em;
+    line-height: 1.5;
     font-style: italic;
 }
 
 .h5peditor-codewidget-field {
     padding-bottom: 11px;
+}
+.python-task-assistant {
+  padding: 1em;
+  margin-bottom: 1em;
+  border: 1px solid #ccc;
+}
+
+.python-task-assistant button,
+.python-task-assistant select {
+  margin: 0.25em;
+  padding: 0.5em;
+}
+
+.python-task-assistant pre {
+  max-height: 24em;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+
+.codewidget-diagnostic {
+  border-left: 3px solid #a51d26;
+  padding: 0.5em;
+  color: #74151b;
+  background: #fff5f5;
+}
+
+.h5peditor-codewidget-field button:focus-visible,
+.python-task-assistant button:focus-visible,
+.python-task-assistant select:focus-visible {
+  outline: 2px solid #1767a6;
+  outline-offset: 2px;
 }
