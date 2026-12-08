@@ -214,6 +214,12 @@ export function applyParsonsOrderGroups(gradingSettings, blocks) {
 }
 
 /**
+ * Grading methods the base class handles as answer forms: they never create a
+ * code tester and never count a failed check.
+ */
+const ANSWER_FORM_METHODS = new Set(['multipleChoice', 'sortItems', 'parsons', 'matching', 'shortAnswer']);
+
+/**
  * Structural checks do not execute or change the task. Messages are localization keys.
  * @param params
  */
@@ -248,10 +254,22 @@ export function inspectPythonTask(params) {
   if (method !== 'functionTests' && Object.values(constraints).some((value) => value === true)) add('assistantInactiveConstraints', null, 'gradingSettings/gradingMethod');
   if (method === 'parsons') {
     const lines = grading.parsons?.lines || [];
+    lines.forEach((line, index) => {
+      // The player silently drops empty lines; blocks the author separated by
+      // a blank line would move together without any warning.
+      if (!String(line?.code ?? '').trim()) {
+        add('assistantParsonsBlankLine', index, `gradingSettings/parsons/lines/${index}`);
+      }
+    });
     interchangeableBlocks(lines).forEach(({ start, end }) => {
       if (isBlockLabelled(lines, start, end)) return;
       add('assistantInterchangeableLines', start, `gradingSettings/parsons/lines/${start}`);
     });
+  }
+  // Failed checks are not counted for answer forms, so a worked example
+  // authored for one of them can never reveal.
+  if (ANSWER_FORM_METHODS.has(method) && params.workedExampleSettings?.enable) {
+    add('assistantInactiveWorkedExample', null, 'workedExampleSettings');
   }
   return issues;
 }

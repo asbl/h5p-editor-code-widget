@@ -26,6 +26,8 @@
     "assistantInterchangeableLines": "Diese Zeilen sind vertauschbare Zuweisungen. Bewertet wird bisher nur die Autorenreihenfolge, obwohl beide Reihenfolgen dasselbe Programm ergeben. Übernimm sie als austauschbaren Block, damit jede Reihenfolge als richtig gilt.",
     "assistantApplyOrderGroups": "Austauschbare Blöcke übernehmen",
     "assistantOrderGroupsApplied": "Blöcke übernommen. Lernende dürfen diese Zeilen jetzt in beliebiger Reihenfolge anordnen. Starte die Prüfung erneut, um die Aufgabe zu verifizieren.",
+    "assistantParsonsBlankLine": "Diese Zeile ist leer und wird in der Aufgabe stillschweigend entfernt. Entferne den Eintrag oder fülle ihn aus.",
+    "assistantInactiveWorkedExample": "Das Musterbeispiel wird bei dieser Bewertungsmethode nie eingeblendet, weil Fehlversuche für Antwortformulare nicht gezählt werden. Deaktiviere es oder wähle eine Methode mit Code-Prüfung.",
     "assistantStructuralOnly": "Konfiguration geprüft. Für diese Aufgabe ist keine automatische Ausführung der Musterlösung verfügbar; bitte die Aufgabe zusätzlich in der Vorschau prüfen.",
     "assistantChecking": "Musterlösung wird in einer getrennten Python-Laufzeit geprüft …",
     "assistantMissingInput": "Die Musterlösung verlangt mehr Eingaben als im Testfall hinterlegt.",

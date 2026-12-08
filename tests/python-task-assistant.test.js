@@ -248,6 +248,31 @@ describe('Parsons interchangeable blocks', () => {
     expect(inspectPythonTask({ ...params, gradingSettings: twice })).toEqual([]);
   });
 
+  it('warns about blank Parsons lines the player would drop', () => {
+    const params = parsons(['a = 1', '   ', 'b = 2']);
+    expect(inspectPythonTask(params)).toEqual([
+      { key: 'assistantParsonsBlankLine', index: 1, path: 'gradingSettings/parsons/lines/1', position: null },
+    ]);
+
+    // Ohne die Leerzeile liegen die Zuweisungen nebeneinander und der
+    // Blockvorschlag greift.
+    params.gradingSettings.parsons.lines.splice(1, 1);
+    expect(inspectPythonTask(params).map((issue) => issue.key)).toEqual(['assistantInterchangeableLines']);
+  });
+
+  it('warns when a worked example can never appear for answer forms', () => {
+    const params = parsons(['a = 1', 'print(a)']);
+    expect(inspectPythonTask(params)).toEqual([]);
+
+    params.workedExampleSettings = { enable: true, code: 'a = 1\nprint(a)' };
+    expect(inspectPythonTask(params)).toEqual([
+      { key: 'assistantInactiveWorkedExample', index: null, path: 'workedExampleSettings', position: null },
+    ]);
+
+    params.gradingSettings.gradingMethod = 'functionTests';
+    expect(inspectPythonTask(params).map((issue) => issue.key)).not.toContain('assistantInactiveWorkedExample');
+  });
+
   it('reports unlabelled blocks and stays quiet once they are labelled', () => {
     const params = parsons(['a = 1', 'b = 2', 'print(a, b)']);
     expect(inspectPythonTask(params).map((issue) => [issue.key, issue.index, issue.path])).toEqual([
