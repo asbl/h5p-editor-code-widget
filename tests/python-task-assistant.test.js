@@ -2,8 +2,9 @@ import PythonTaskAssistantWidget from '../src/scripts/python-task-assistant-widg
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import {
-  applyGeneratedExpectations, createPythonTaskTemplate, expectedValueCode, inspectPythonTask, jsonErrorPosition,
-  outputToExpectedLines, parseExpectedValue, pythonErrorPosition, referenceCheckCode, testCasesNeedingExpectation,
+  applyGeneratedExpectations, applyParsonsOrderGroups, createPythonTaskTemplate, expectedValueCode,
+  inspectPythonTask, interchangeableBlocks, jsonErrorPosition, outputToExpectedLines, parseExpectedValue,
+  pythonErrorPosition, referenceCheckCode, testCasesNeedingExpectation,
 } from '../src/scripts/services/python-task-assistant';
 
 describe('Python task templates and checks', () => {
@@ -165,5 +166,134 @@ describe('expected value generation from the reference solution', () => {
 
     const io = createPythonTaskTemplate('console').gradingSettings;
     expect(applyGeneratedExpectations(io, new Map([[0, ['6', '7']]])).testCases[0].outputs).toEqual(['6', '7']);
+  });
+});
+
+describe('Parsons interchangeable blocks', () => {
+  const parsons = (codes) => ({
+    editorSettings: { instructions: 'Ordne die Codezeilen.' },
+    gradingSettings: { gradingMethod: 'parsons', parsons: { lines: codes.map((code) => ({ code })) } },
+  });
+
+  it('finds runs of independent assignments on the same indentation', () => {
+    expect(interchangeableBlocks([
+      { code: 'for i in range(3):' },
+      { code: '    a = 1' },
+      { code: '    b = 2' },
+      { code: '    print(a, b)' },
+      { code: 'x = a + b' },
+    ])).toEqual([{ start: 1, end: 2 }]);
+  });
+
+  it('ignores assignments whose order changes the program', () => {
+    // same target twice
+    expect(interchangeableBlocks([{ code: 'a = 1' }, { code: 'a = 2' }])).toEqual([]);
+    // second line reads the first target
+    expect(interchangeableBlocks([{ code: 'a = 1' }, { code: 'b = a + 1' }])).toEqual([]);
+    // calls keep an observable order
+    expect(interchangeableBlocks([{ code: 'a = input()' }, { code: 'b = 2' }])).toEqual([]);
+    // augmented and chained assignments are not order-free
+    expect(interchangeableBlocks([{ code: 'a = 1' }, { code: 'total += 1' }, { code: 'b = 2' }])).toEqual([]);
+    expect(interchangeableBlocks([{ code: 'a = b = 1' }, { code: 'c = 2' }])).toEqual([]);
+    // different indentation belongs to different blocks
+    expect(interchangeableBlocks([{ code: 'a = 1' }, { code: '    b = 2' }])).toEqual([]);
+  });
+
+  it('ignores comments, trailing spaces and blank lines when comparing', () => {
+    expect(interchangeableBlocks([
+      { code: 'a = 1  # erste Zuweisung' },
+      { code: 'b = 2   ' },
+    ])).toEqual([{ start: 0, end: 1 }]);
+  });
+
+  it('does not let a hash inside a string hide a call', () => {
+    // Cutting at the hash would turn the call into a plain assignment and
+    // suggest a swap whose evaluation order is observable.
+    expect(interchangeableBlocks([
+      { code: 'x = "a # " + f()' },
+      { code: 'y = 2' },
+    ])).toEqual([]);
+  });
+
+  it('keeps a dependent line out of the block and groups the rest', () => {
+    expect(interchangeableBlocks([
+      { code: 'a = 1' },
+      { code: 'b = a' },
+      { code: 'c = 2' },
+    ])).toEqual([{ start: 1, end: 2 }]);
+  });
+
+  it('treats tabs and spaces as different indentation', () => {
+    expect(interchangeableBlocks([
+      { code: '\ta = 1' },
+      { code: '    b = 2' },
+    ])).toEqual([]);
+  });
+
+  it('reports nothing for other grading methods', () => {
+    const params = parsons(['a = 1', 'b = 2']);
+    params.gradingSettings.gradingMethod = 'functionTests';
+    const blockIssues = inspectPythonTask(params)
+      .filter((issue) => issue.key === 'assistantInterchangeableLines');
+    expect(blockIssues).toEqual([]);
+  });
+
+  it('is idempotent when the blocks are applied twice', () => {
+    const params = parsons(['a = 1', 'b = 2', 'print(a, b)']);
+    const blocks = interchangeableBlocks(params.gradingSettings.parsons.lines);
+    const once = applyParsonsOrderGroups(params.gradingSettings, blocks);
+    const twice = applyParsonsOrderGroups(once, blocks);
+
+    expect(twice).toEqual(once);
+    expect(inspectPythonTask({ ...params, gradingSettings: twice })).toEqual([]);
+  });
+
+  it('reports unlabelled blocks and stays quiet once they are labelled', () => {
+    const params = parsons(['a = 1', 'b = 2', 'print(a, b)']);
+    expect(inspectPythonTask(params).map((issue) => [issue.key, issue.index, issue.path])).toEqual([
+      ['assistantInterchangeableLines', 0, 'gradingSettings/parsons/lines/0'],
+    ]);
+
+    params.gradingSettings = applyParsonsOrderGroups(params.gradingSettings, [{ start: 0, end: 1 }]);
+    expect(inspectPythonTask(params)).toEqual([]);
+  });
+
+  it('writes labels for detected blocks and clears stale ones', () => {
+    const grading = parsons(['a = 1', 'b = 2', 'c = a + b', 'd = 3', 'e = 4']).gradingSettings;
+    grading.parsons.lines[2].orderGroup = 'stale';
+
+    const next = applyParsonsOrderGroups(grading, [{ start: 0, end: 1 }, { start: 3, end: 4 }]);
+
+    expect(next.parsons.lines.map((line) => line.orderGroup)).toEqual([
+      'block_1', 'block_1', undefined, 'block_4', 'block_4',
+    ]);
+    expect(grading.parsons.lines[2].orderGroup).toBe('stale');
+  });
+});
+
+describe('Parsons block suggestion in the editor widget', () => {
+  it('offers to label interchangeable lines and writes them into the form', async () => {
+    const params = {
+      editorSettings: { instructions: 'Ordne die Codezeilen.' },
+      gradingSettings: { gradingMethod: 'parsons', parsons: { lines: [{ code: 'a = 1' }, { code: 'b = 2' }, { code: 'print(a, b)' }] } },
+    };
+    const parent = { params, ready: vi.fn() };
+    const gradingField = { replaceParameters: vi.fn((value) => { parent.params.gradingSettings = value; }) };
+    H5PEditor.findField.mockReturnValue(gradingField);
+
+    const widget = new PythonTaskAssistantWidget(parent, {});
+    await widget.checkTask();
+
+    const apply = [...widget.output.querySelectorAll('button')]
+      .find((element) => element.textContent.includes('assistantApplyOrderGroups'));
+    expect(apply).toBeTruthy();
+
+    apply.click();
+
+    expect(gradingField.replaceParameters).toHaveBeenCalledTimes(1);
+    expect(parent.params.gradingSettings.parsons.lines.map((line) => line.orderGroup))
+      .toEqual(['block_1', 'block_1', undefined]);
+    expect(widget.output.textContent).toContain('assistantOrderGroupsApplied');
+    widget.remove();
   });
 });

@@ -1,7 +1,8 @@
 import { focusDiagnostic, markDiagnostic } from './services/diagnostic-navigation';
 import {
-  applyGeneratedExpectations, createPythonTaskTemplate, expectedValueCode, inspectPythonTask, jsonErrorPosition,
-  outputToExpectedLines, parseExpectedValue, pythonErrorPosition, referenceCheckCode, testCasesNeedingExpectation,
+  applyGeneratedExpectations, applyParsonsOrderGroups, createPythonTaskTemplate, expectedValueCode, inspectPythonTask,
+  interchangeableBlocks, jsonErrorPosition, outputToExpectedLines, parseExpectedValue, pythonErrorPosition,
+  referenceCheckCode, testCasesNeedingExpectation,
 } from './services/python-task-assistant';
 import { getAlgorithmConstraintHarness } from '../../../H5P.PythonQuestion-6.0/src/scripts/services/python-algorithm-constraints';
 import { decode } from 'he';
@@ -333,6 +334,30 @@ export default class PythonTaskAssistantWidget {
     this.output.textContent = this.t('assistantGenerated');
   }
 
+  /**
+   * Writes the block labels for detected interchangeable Parsons lines into the
+   * grading form, so learners may swap those lines without losing points.
+   * @param {Array<object>} blocks Detected blocks as `{ start, end }`.
+   * @returns {void}
+   */
+  applyOrderGroups(blocks) {
+    if (this.client || !this.isCheckCurrent()) return;
+    const grading = applyParsonsOrderGroups(this.parent.params.gradingSettings, blocks);
+    this.clearDiagnostics();
+    const readies = [];
+    const previousReady = this.parent.ready;
+    this.parent.ready = (callback) => readies.push(callback);
+    try {
+      H5PEditor.findField('gradingSettings', this.parent).replaceParameters(grading);
+    }
+    finally {
+      this.parent.ready = previousReady;
+    }
+    readies.forEach((callback) => callback());
+    this.checkedSnapshot = null;
+    this.output.textContent = this.t('assistantOrderGroupsApplied');
+  }
+
   async checkTask() {
     this.clearDiagnostics();
     this.clearPreview();
@@ -349,6 +374,12 @@ export default class PythonTaskAssistantWidget {
     };
     issues.forEach((issue) => this.diagnostic(`${issue.index === null ? '' : `${issue.index + 1}: `}${this.t(issue.key)}`, issue.path, issue.position));
     const grading = params.gradingSettings || {};
+    const interchangeable = grading.gradingMethod === 'parsons'
+      ? interchangeableBlocks(grading.parsons?.lines || [])
+      : [];
+    if (interchangeable.length) {
+      this.output.append(this.button('assistantApplyOrderGroups', () => this.applyOrderGroups(interchangeable)));
+    }
     const runtimeOptions = buildPythonRuntimeOptions(normalizePythonQuestionConfig(params), {});
     if (!['ioTestCases', 'functionTests'].includes(grading.gradingMethod)
       || !grading.targetCode?.trim() || issues.length) {

@@ -42,6 +42,178 @@ export function createPythonTaskTemplate(name) {
 }
 
 /**
+ * Matches a plain single assignment and captures indentation, target and
+ * right-hand side.
+ */
+const SIMPLE_ASSIGNMENT = /^(\s*)([A-Za-z_]\w*)\s*=\s*(\S.*)$/;
+const IDENTIFIERS = /[A-Za-z_]\w*/g;
+const LITERAL_NAMES = new Set(['True', 'False', 'None']);
+const STRING_QUOTE = /["']/;
+
+/**
+ * Cuts a trailing comment off a code line without touching a `#` that belongs
+ * to a string literal. A plain regular expression would truncate
+ * `x = "a # " + f()` to `x = "a`, hide the call behind the string and suggest a
+ * swap whose evaluation order can be observed.
+ * @param {string} text One authored code line.
+ * @returns {string} The line without its comment.
+ */
+function stripComment(text) {
+  let quote = null;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+
+    if (quote) {
+      if (character === '\\') {
+        index += 1;
+      }
+      else if (character === quote) {
+        quote = null;
+      }
+      continue;
+    }
+
+    if (STRING_QUOTE.test(character)) {
+      quote = character;
+      continue;
+    }
+
+    if (character === '#' && (index === 0 || /\s/.test(text[index - 1]))) {
+      return text.slice(0, index);
+    }
+  }
+
+  return text;
+}
+
+/**
+ * Describes a Parsons line that is a pure assignment, i.e. one whose position
+ * relative to other pure assignments cannot change what the program does.
+ * Augmented assignments, chained assignments, calls and line continuations are
+ * rejected: their evaluation order can be observable (output, state, errors).
+ * @param {string} code One authored code line.
+ * @returns {object|null} `{ indent, name, reads }` or null when the line is not a pure assignment.
+ */
+function analyzeAssignment(code) {
+  const text = stripComment(String(code ?? '')).replace(/\s+$/, '');
+  const match = SIMPLE_ASSIGNMENT.exec(text);
+
+  if (!match || text.endsWith('\\')) {
+    return null;
+  }
+
+  const [, indent, name, expression] = match;
+
+  // Calls (`input(...)`, `print(...)`), chains (`a = b = 1`), comparisons and
+  // augmented forms keep an observable order and must not be suggested.
+  if (expression.includes('(') || expression.includes('=') || expression.includes(';')) {
+    return null;
+  }
+
+  const reads = (expression.match(IDENTIFIERS) || []).filter((identifier) => !LITERAL_NAMES.has(identifier));
+
+  return { indent, name, reads };
+}
+
+/**
+ * Finds runs of consecutive Parsons lines whose order is interchangeable
+ * because they are pure assignments on the same indentation that never read
+ * each other's target. Authors otherwise have to spot those by hand, and a
+ * learner who swaps them writes a correct program that exact-order grading
+ * would reject.
+ * @param {Array<object>} lines `parsons.lines` as authored.
+ * @returns {Array<object>} Blocks as `{ start, end }` zero-based inclusive indexes.
+ */
+export function interchangeableBlocks(lines) {
+  const blocks = [];
+  let current = null;
+
+  (Array.isArray(lines) ? lines : []).forEach((line, index) => {
+    const assignment = analyzeAssignment(line?.code);
+
+    if (!assignment) {
+      current = null;
+      return;
+    }
+
+    const extendsCurrent = current
+      && current.indent === assignment.indent
+      && current.members.every((member) => member.name !== assignment.name
+        && !member.reads.includes(assignment.name)
+        && !assignment.reads.includes(member.name));
+
+    if (extendsCurrent) {
+      current.members.push(assignment);
+      current.end = index;
+      return;
+    }
+
+    current = { indent: assignment.indent, start: index, end: index, members: [assignment] };
+    blocks.push(current);
+  });
+
+  return blocks
+    .filter((block) => block.end > block.start)
+    .map((block) => ({ start: block.start, end: block.end }));
+}
+
+/**
+ * Returns the block label used for a run of interchangeable lines.
+ * @param {number} start Zero-based index of the block's first line.
+ * @returns {string} Label stored in `orderGroup`.
+ */
+export function orderGroupLabel(start) {
+  return `block_${start + 1}`;
+}
+
+/**
+ * Whether the interchangeable lines of a block already carry its label.
+ * @param {Array<object>} lines `parsons.lines` as authored.
+ * @param {number} start Zero-based index of the block's first line.
+ * @param {number} end Zero-based index of the block's last line.
+ * @returns {boolean} True when every member is labelled.
+ */
+export function isBlockLabelled(lines, start, end) {
+  const label = orderGroupLabel(start);
+
+  for (let index = start; index <= end; index += 1) {
+    if (String(lines[index]?.orderGroup ?? '').trim() !== label) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Writes block labels for the given runs and clears labels of all other lines,
+ * so repeated detection cannot leave stale labels behind. Labels are authoring
+ * data only; the player derives interchangeable slots from them.
+ * @param {object} gradingSettings Grading settings as authored.
+ * @param {Array<object>} blocks Blocks as `{ start, end }`.
+ * @returns {object} Copy of the grading settings with block labels applied.
+ */
+export function applyParsonsOrderGroups(gradingSettings, blocks) {
+  const next = JSON.parse(JSON.stringify(gradingSettings || {}));
+  const lines = next.parsons?.lines || [];
+
+  lines.forEach((line) => {
+    delete line.orderGroup;
+  });
+
+  (blocks || []).forEach(({ start, end }) => {
+    for (let index = start; index <= end; index += 1) {
+      if (lines[index]) {
+        lines[index].orderGroup = orderGroupLabel(start);
+      }
+    }
+  });
+
+  return next;
+}
+
+/**
  * Structural checks do not execute or change the task. Messages are localization keys.
  * @param params
  */
@@ -74,6 +246,13 @@ export function inspectPythonTask(params) {
   }
   if (constraints.requireInheritance && constraints.forbidInheritance) add('assistantConflictingInheritance', null, 'gradingSettings/algorithmConstraints');
   if (method !== 'functionTests' && Object.values(constraints).some((value) => value === true)) add('assistantInactiveConstraints', null, 'gradingSettings/gradingMethod');
+  if (method === 'parsons') {
+    const lines = grading.parsons?.lines || [];
+    interchangeableBlocks(lines).forEach(({ start, end }) => {
+      if (isBlockLabelled(lines, start, end)) return;
+      add('assistantInterchangeableLines', start, `gradingSettings/parsons/lines/${start}`);
+    });
+  }
   return issues;
 }
 
